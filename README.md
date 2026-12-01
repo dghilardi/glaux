@@ -25,7 +25,7 @@ Glaux never sees your password and never writes tokens to disk. Session lifetime
 
 ## Requirements
 
-- Rust 1.88 or newer.
+- Rust 1.89 or newer.
 - Chromium, Google Chrome or Microsoft Edge (`glaux doctor` shows which one is found; override with `--browser`).
 - A graphical session for the first sign-in. Later commands run headless unless `--headed` is given.
 - A work or school Microsoft 365 account with Outlook on the web enabled.
