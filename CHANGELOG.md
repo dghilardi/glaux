@@ -7,7 +7,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - Require Rust 1.89, the minimum of rusqlite 0.43.
-- Refresh dependencies, including MRML 7, reqwest 0.13, rusqlite 0.43, html2text 0.17, mailparse 0.19, base64 0.23, sha2 0.11 and toml 1. MRML now limits element nesting to 64 levels including the fixed layout, so authored HTML nested deeper than about 58 elements is refused with `email_render_failed`.
+- Refresh dependencies, including reqwest 0.13, rusqlite 0.43, html2text 0.17, mailparse 0.19, base64 0.23, sha2 0.11 and toml 1.
 
 ## [0.7.0] 2026-11-02
 

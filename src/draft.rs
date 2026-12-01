@@ -645,15 +645,16 @@ pub(crate) mod tests {
                 .to_string(),
             "composed_html_too_large"
         );
-        // MRML limits element nesting to 64 levels including its five layout wrappers.
         let input = crate::compose::tests::input(&format!(
             "{}text{}",
             "<div>".repeat(60),
             "</div>".repeat(60)
         ));
-        assert_eq!(
-            prepare(&input).err().unwrap().to_string(),
-            "email_render_failed"
+        assert!(
+            Signature::from_mime(TEMPLATE)
+                .unwrap()
+                .mime(&prepare(&input).unwrap())
+                .is_err()
         );
     }
 
