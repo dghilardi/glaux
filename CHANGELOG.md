@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.8.0] 2026-12-01
+
 ### Changed
 
 - Require Rust 1.89, the minimum of rusqlite 0.43.
