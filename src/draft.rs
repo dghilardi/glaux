@@ -1,10 +1,10 @@
 //! Copy a signature-only Outlook draft without copying its envelope or unrelated attachments.
+use crate::archive::digest;
 use crate::compose::{MAX_HTML_BYTES, PreparedEmail, plain_text};
 use anyhow::{Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mailparse::{DispositionType, MailHeaderMap, ParsedMail};
 use scraper::{ElementRef, Html, Node, Selector};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const MAX_MIME_BYTES: usize = 10 * 1024 * 1024;
@@ -97,7 +97,7 @@ impl Signature {
         inline_outlook_paragraph_reset(&mut checked, true)?;
         validate_signature(&checked, &self.images, true)?;
         let text = plain_text(&html)?;
-        let digest = format!("{:x}", Sha256::digest(html.as_bytes()));
+        let digest = digest(html.as_bytes());
         // RFC 2046 limits boundary values to 70 characters, including our prefix.
         let hash = &digest[..40];
         let alternative = format!("glaux_alt_{hash}");

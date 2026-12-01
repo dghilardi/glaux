@@ -22,4 +22,4 @@ CI runs formatting, unit/integration tests, Clippy and the Python tests on every
 
 The shared-browser Chromium fixture interleaves archive MIME reads with concurrent socket read, draft creation and client-side export. It retains the same exclusive profile lock throughout and configures clients with an unusable browser path, so accidentally launching a second browser fails the test. All possible authentication renewals stay on loopback. Live daemon coexistence is not claimed by these fixtures.
 
-The dependency versions locked in `Cargo.lock` declare Rust 1.88 as their highest minimum version; the project is developed with recent stable Rust.
+The dependency versions locked in `Cargo.lock` declare Rust 1.89 as their highest minimum version; the project is developed with recent stable Rust.

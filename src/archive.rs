@@ -224,8 +224,11 @@ fn date_header(path: &Path) -> Option<i64> {
     date.or_else(modified)
 }
 
-fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+pub(crate) fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn private_directory(path: &Path) -> Result<()> {
