@@ -1,6 +1,7 @@
 # Omit archive_dir to use <Glaux data directory>/archive. Absolute paths only.
 # archive_dir = "/absolute/private/mail-archive"
-folder = "inbox"
+# Swept one after the other. Add "sentitems" to keep your own replies too.
+folders = ["inbox"]
 page_size = 25
 max_pages = 4
 
@@ -78,6 +79,14 @@ contains = "<"
 # sender = "monitor@example.test"
 # header = "subject"
 # contains = "firing"
+
+# With "sentitems", give your own mail its category before the subject rules, or a
+# reply to a monitoring message is filed as monitoring:
+# [[rules]]
+# category = "sent"
+# sender = "you@example.test"
+# header = "from"
+# contains = "@"
 
 # Suggested consumers: monitoring/calendar-responses/development-notifications
 # without embeddings; administrative ignored; calendar-invitations, subscriptions
