@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.9.0] 2026-12-29
+
 ### Added
 
 - Archive several remote folders, such as the inbox and sent mail, with `folders = ["inbox", "sentitems"]` in the sync configuration. A single `folder` is still accepted; in the library, `archive::Settings::folder` is now the list `folders`.
