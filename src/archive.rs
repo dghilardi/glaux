@@ -25,7 +25,9 @@ use std::{
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub archive_dir: PathBuf,
-    pub folder: String,
+    /// Remote folders, swept one after the other. `folder = "inbox"` is still accepted.
+    #[serde(alias = "folder", deserialize_with = "one_or_more")]
+    pub folders: Vec<String>,
     pub page_size: u32,
     pub max_pages: u32,
     pub rules: Vec<Rule>,
@@ -49,7 +51,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             archive_dir: PathBuf::new(),
-            folder: "inbox".into(),
+            folders: vec!["inbox".into()],
             page_size: 100,
             max_pages: 10,
             rules: Vec::new(),
@@ -57,6 +59,21 @@ impl Default for Settings {
             retention: BTreeMap::new(),
         }
     }
+}
+
+fn one_or_more<'de, D: serde::Deserializer<'de>>(
+    value: D,
+) -> std::result::Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Names {
+        One(String),
+        More(Vec<String>),
+    }
+    Ok(match Names::deserialize(value)? {
+        Names::One(name) => vec![name],
+        Names::More(names) => names,
+    })
 }
 
 impl Settings {
@@ -79,7 +96,10 @@ impl Settings {
             self.archive_dir.is_absolute(),
             "Archive directory must be absolute"
         );
-        owa::list_request(&self.folder, self.page_size, 0)?;
+        ensure!(!self.folders.is_empty(), "At least one folder is required");
+        for folder in &self.folders {
+            owa::list_request(folder, self.page_size, 0)?;
+        }
         ensure!(
             (1..=1000).contains(&self.max_pages),
             "max_pages must be 1..1000"
@@ -670,16 +690,42 @@ async fn cycle(
     settings: &Settings,
     archive: &Archive,
 ) -> Result<Report> {
+    let mut total = Report {
+        scan_complete: true,
+        ..Default::default()
+    };
+    for folder in &settings.folders {
+        let part = sweep(mailbox, settings, archive, folder).await?;
+        total.scanned += part.scanned;
+        total.downloaded += part.downloaded;
+        total.reused += part.reused;
+        total.bytes += part.bytes;
+        total.skipped += part.skipped;
+        if !part.scan_complete {
+            total.scan_complete = false;
+            total.resume_offset = part.resume_offset;
+        }
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    total.expired = archive.expire(settings, i64::try_from(now.as_secs())?)?;
+    Ok(total)
+}
+
+/// Reconcile the head of one folder, then continue its historical sweep.
+async fn sweep(
+    mailbox: &mut impl Mailbox,
+    settings: &Settings,
+    archive: &Archive,
+    folder: &str,
+) -> Result<Report> {
     let mut report = Report::default();
     let mut pending_skips = Vec::new();
     let mut consecutive_errors = 0;
-    let resume = archive.cursor(&settings.folder)?;
+    let resume = archive.cursor(folder)?;
     let mut reconciling_head = true;
     let mut offset = 0;
     for _ in 0..settings.max_pages {
-        let page = mailbox
-            .list(&settings.folder, settings.page_size, offset)
-            .await?;
+        let page = mailbox.list(folder, settings.page_size, offset).await?;
         let mut unseen = false;
         for message in page.messages {
             report.scanned += 1;
@@ -741,13 +787,13 @@ async fn cycle(
                 report.scan_complete = true;
                 offset = 0;
                 if pending_skips.is_empty() || report.downloaded > 0 {
-                    archive.advance(&settings.folder, offset)?;
+                    archive.advance(folder, offset)?;
                 }
                 break;
             }
         }
         if pending_skips.is_empty() || report.downloaded > 0 {
-            archive.advance(&settings.folder, offset)?;
+            archive.advance(folder, offset)?;
         }
     }
     report.resume_offset = offset;
@@ -758,8 +804,6 @@ async fn cycle(
     for (id, reason) in pending_skips {
         archive.skip(&id, &reason)?;
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
-    report.expired = archive.expire(settings, i64::try_from(now.as_secs())?)?;
     Ok(report)
 }
 
@@ -973,6 +1017,76 @@ mod tests {
         };
         cycle(&mut fake, &settings, &archive).await.unwrap();
         assert_eq!(fake.offsets, vec![0, 1, 2, 5]);
+    }
+
+    #[tokio::test]
+    async fn folders_keep_their_own_cursor_and_add_up_in_one_report() {
+        struct TwoFolders(FakeMailbox, Vec<String>);
+        impl Mailbox for TwoFolders {
+            async fn list(&mut self, folder: &str, l: u32, o: u32) -> Result<owa::MailPage> {
+                self.1.push(format!("{folder} {o}"));
+                let mut page = self.0.list(folder, l, o).await?;
+                page.messages[0].id = format!("{folder}-{o}");
+                Ok(page)
+            }
+            async fn mime(&mut self, id: &str) -> Result<Vec<u8>> {
+                self.0.mime(id).await
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            archive_dir: dir.path().join("archive"),
+            folders: vec!["inbox".into(), "sentitems".into()],
+            page_size: 1,
+            max_pages: 2,
+            ..Default::default()
+        };
+        let archive = Archive::open(&settings).unwrap();
+        // The inbox was already swept up to its last page by a version that knew only that folder.
+        for offset in 0..3 {
+            let id = format!("inbox-{offset}");
+            archive.store(&settings, &id, MIME, None).unwrap();
+        }
+        archive.advance("inbox", 3).unwrap();
+        let fake = FakeMailbox {
+            offsets: vec![],
+            reads: vec![],
+            fail: false,
+        };
+        let mut mailbox = TwoFolders(fake, vec![]);
+        let report = cycle(&mut mailbox, &settings, &archive).await.unwrap();
+        assert_eq!(
+            mailbox.1,
+            ["inbox 0", "inbox 3", "sentitems 0", "sentitems 1"]
+        );
+        assert_eq!(
+            (report.scanned, report.downloaded, report.reused),
+            (4, 3, 1)
+        );
+        assert_eq!((report.scan_complete, report.resume_offset), (false, 2));
+        assert_eq!(archive.cursor("inbox").unwrap(), 0);
+        let report = cycle(&mut mailbox, &settings, &archive).await.unwrap();
+        assert_eq!(report.downloaded, 1);
+        assert!(!report.scan_complete, "the inbox starts a new sweep");
+        assert!(archive.contains("sentitems-2").unwrap());
+    }
+
+    #[test]
+    fn one_folder_or_a_list_is_accepted() {
+        let folders = |text: &str| toml::from_str::<Settings>(text).map(|s| s.folders);
+        assert_eq!(folders("").unwrap(), ["inbox"]);
+        assert_eq!(folders("folder = \"sentitems\"").unwrap(), ["sentitems"]);
+        let both = folders("folders = [\"inbox\", \"sentitems\"]").unwrap();
+        assert_eq!(both, ["inbox", "sentitems"]);
+        assert!(folders("folder = \"inbox\"\nfolders = [\"inbox\"]").is_err());
+        for wrong in [vec![], vec!["inbox".to_owned(), "unknown".to_owned()]] {
+            let settings = Settings {
+                archive_dir: "/archive".into(),
+                folders: wrong,
+                ..Default::default()
+            };
+            assert!(settings.validate().is_err());
+        }
     }
 
     #[tokio::test]
